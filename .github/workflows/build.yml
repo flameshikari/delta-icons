@@ -138,7 +138,7 @@ jobs:
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+      matrix: 'Build: ${{ fromJSON(needs.prepare.outputs.matrix) }}'
     env:
       keystore_key_alias: ${{ secrets.KEYSTORE_KEY_ALIAS || 'android' }}
       keystore_key_password: ${{ secrets.KEYSTORE_KEY_PASSWORD || 'android' }}
@@ -364,7 +364,7 @@ jobs:
         GITHUB_TOKEN: ${{ env.token }}
 
   cleanup:
-    name: Remove temporary diff
+    name: Cleanup
     needs: [prepare, build, publish, upload_vps]
     if: >-
       !cancelled() && needs.prepare.outputs.diff_id != '' && needs.build.result == 'success' &&
@@ -373,9 +373,19 @@ jobs:
     continue-on-error: true
     permissions:
       actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+    - name: Delete release build artifacts
+      if: needs.prepare.outputs.mode == 'release'
+      run: |
+        ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+          --jq '.artifacts[] | select(.name | startswith("delta-")) | .id')
+        for id in $ids; do
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+        done
+
     - name: Delete diff
       env:
-        GH_TOKEN: ${{ github.token }}
         DIFF_ID: ${{ needs.prepare.outputs.diff_id }}
       run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$DIFF_ID"
