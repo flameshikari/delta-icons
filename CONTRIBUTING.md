@@ -404,7 +404,7 @@ The rest of the things are more or less obvious like moving drawable names betwe
 
 # 🏗️ Development
 
-Run the commands below from the repository root. Both methods build the FOSS debug APK at `app/build/outputs/apk/foss/debug/app-foss-debug.apk`. Android signs it automatically with a debug key.
+Run the commands below from the repository root. Both methods build a FOSS APK signed with a debug key.
 
 ## Native Debug Build
 
@@ -430,27 +430,28 @@ adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
 
 ## Container Debug Build
 
-Install Docker and use the [Android SDK 36 image](https://github.com/cirruslabs/docker-images-android/tree/master/sdk/36). It includes the SDK and a JDK; Gradle downloads the Java 17 compilation toolchain on the first build.
-
-On Linux or macOS, run:
+With Docker Compose installed, run the following command from the repository root.
+It builds the FOSS debug variant in an Android SDK 36 container and exports the APK
+to `out/app-foss-debug.apk`.
 
 ```sh
-mkdir -p "$HOME/.cache/delta/gradle" "$HOME/.cache/delta/android"
-
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  --env HOME=/tmp \
-  --env JAVA_TOOL_OPTIONS=-Duser.home=/tmp \
-  --env GRADLE_USER_HOME=/gradle-cache \
-  --volume "$HOME/.cache/delta/gradle:/gradle-cache" \
-  --volume "$HOME/.cache/delta/android:/tmp/.android" \
-  --volume "$PWD:/workspace" \
-  --workdir /workspace \
-  ghcr.io/cirruslabs/android-sdk:36 \
-  bash gradlew --build-cache assembleFossDebug
+docker compose run --rm --build foss
 ```
 
-The APK is written to the same path on the host. The mounted cache directories preserve Gradle downloads and the container's debug key, and matching your user ID keeps generated files owned by your host user.
+Compose keeps Gradle downloads in a named volume and calculates a fresh Unix
+timestamp each time the build container runs. To export the APK directly with
+Buildx, use:
+
+```sh
+docker buildx build --platform linux/amd64 --build-arg BUILD_TIMESTAMP="$(date +%s)" --output type=local,dest=out .
+```
+
+For Buildx, `BUILD_TIMESTAMP` refreshes the version code even when the sources
+are identical. Both commands sign the APK with
+the public FOSS test key in `resources/scripts/ci/foss-dev.p12` (alias and password
+`android`). Manual FOSS builds in CI use the same key when a signing keystore
+is unavailable. Its certificate SHA-256 fingerprint is
+`B3:5A:7F:F2:4B:35:1E:27:38:EB:3A:65:45:DE:DE:5B:BF:52:75:3F:AD:81:7D:9D:B4:CB:9C:D5:E6:33:5E:AC`.
 
 ## Android version codes
 
