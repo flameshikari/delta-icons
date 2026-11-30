@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 from base64 import b64encode
 
@@ -212,8 +213,12 @@ class BuildPipelineTests(unittest.TestCase):
                     self.assertIn('Extra changes', metadata)
 
     def test_bundle_restores_generated_and_deleted_files_in_shallow_checkout(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, GIT_CONFIG_GLOBAL=str(Path(directory) / 'gitconfig'), GIT_CONFIG_NOSYSTEM='1',
+        ):
             directory = Path(directory)
+            # Keep automatic Git maintenance from outliving the temporary repositories.
+            (directory / 'gitconfig').write_text('[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n')
             source = directory / 'source'
             source.mkdir()
 

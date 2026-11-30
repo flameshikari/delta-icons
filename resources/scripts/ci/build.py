@@ -54,7 +54,7 @@ def configure():
     first = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
     next_month = datetime.combine(first, datetime.min.time(), timezone.utc)
     values = dict(mode=mode, publish=publish, release=env["RELEASE"], matrix=json.dumps(matrix),
-                  base_sha=env["GITHUB_SHA"], due_on=next_month.isoformat())
+                  due_on=next_month.isoformat())
     append_to("GITHUB_OUTPUT", "\n".join(f"{key}={value}" for key, value in values.items()))
 
 
@@ -149,7 +149,7 @@ def snapshot():
 
 
 def restore():
-    run("git", "fetch", "--no-tags", prepared_dir() / "source.bundle", "HEAD")
+    run("git", "bundle", "unbundle", prepared_dir() / "source.bundle")
     run("git", "checkout", "--detach", env["PREPARED_SHA"])
 
 
