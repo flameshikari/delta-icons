@@ -1,5 +1,5 @@
 name: Builder
-run-name: ${{ inputs.mode || 'foss' }} @ ${{ github.sha }}
+run-name: build ${{ inputs.mode || 'foss' }} @ ${{ github.sha }}
 
 concurrency:
   group: delta
@@ -47,9 +47,11 @@ env:
 
 jobs:
   prepare:
-    name: Prepare sources
+    name: Prepare
     runs-on: ubuntu-26.04
     outputs:
+      organization: ${{ env.organization }}
+      diff_id: ${{ steps.upload_diff.outputs.artifact-id }}
       mode: ${{ steps.config.outputs.mode }}
       publish: ${{ steps.config.outputs.publish }}
       release: ${{ steps.config.outputs.release }}
@@ -116,21 +118,22 @@ jobs:
         CHANGELOG: ${{ inputs.changelog }}
       run: python3 resources/scripts/ci/build.py changelog
 
-    - name: Snapshot prepared sources
+    - name: Create source snapshot
       id: snapshot
       run: python3 resources/scripts/ci/build.py snapshot
 
-    - name: Upload prepared sources
+    - name: Upload diff
+      id: upload_diff
       uses: actions/upload-artifact@v7.0.2
       with:
-        name: prepared-source
-        path: ${{ runner.temp }}/prepared-source/
+        name: diff
+        path: ${{ runner.temp }}/diff/
         if-no-files-found: error
         retention-days: 1
         compression-level: 0
 
   build:
-    name: Build ${{ matrix.label }}
+    name: ${{ matrix.label }}
     needs: prepare
     runs-on: ubuntu-26.04
     strategy:
@@ -153,13 +156,13 @@ jobs:
       with:
         ref: ${{ github.sha }}
 
-    - name: Download prepared sources
+    - name: Download diff
       uses: actions/download-artifact@v8.0.2
       with:
-        name: prepared-source
-        path: ${{ runner.temp }}/prepared-source
+        name: diff
+        path: ${{ runner.temp }}/diff
 
-    - name: Restore prepared sources
+    - name: Restore source snapshot
       env:
         PREPARED_SHA: ${{ needs.prepare.outputs.prepared_sha }}
       run: python3 resources/scripts/ci/build.py restore
@@ -208,9 +211,11 @@ jobs:
         compression-level: 0
 
   upload_vps:
-    name: Upload APK to VPS
+    name: Upload to Server
     needs: [prepare, build]
-    if: needs.prepare.outputs.mode == 'nightly' || needs.prepare.outputs.publish == 'true'
+    if: >-
+      github.repository_owner == needs.prepare.outputs.organization &&
+      (needs.prepare.outputs.mode == 'nightly' || needs.prepare.outputs.publish == 'true')
     continue-on-error: true
     runs-on: ubuntu-slim
     env:
@@ -253,12 +258,12 @@ jobs:
         token: ${{ env.token }}
         sparse-checkout: ${{ needs.prepare.outputs.mode == 'nightly' && 'resources/scripts/ci' || '' }}
 
-    - name: Download prepared sources
+    - name: Download diff
       if: needs.prepare.outputs.publish == 'true'
       uses: actions/download-artifact@v8.0.2
       with:
-        name: prepared-source
-        path: ${{ runner.temp }}/prepared-source
+        name: diff
+        path: ${{ runner.temp }}/diff
 
     - name: Restore release commit
       if: needs.prepare.outputs.publish == 'true'
@@ -293,7 +298,7 @@ jobs:
         name: ${{ env.VERSION }}
         tag_name: ${{ env.VERSION }}
         target_commitish: ${{ needs.prepare.outputs.prepared_sha }}
-        body_path: ${{ runner.temp }}/prepared-source/changelog/whatsnew-en-US
+        body_path: ${{ runner.temp }}/diff/changelog/whatsnew-en-US
 
     - name: Cleanup released icons
       if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.release != 'beta'
@@ -309,7 +314,7 @@ jobs:
         serviceAccountJsonPlainText: ${{ secrets.SERVICE_ACCOUNT }}
         packageName: ${{ env.package_name }}
         mappingFile: mapping/playRelease/mapping.txt
-        whatsNewDirectory: ${{ runner.temp }}/prepared-source/changelog
+        whatsNewDirectory: ${{ runner.temp }}/diff/changelog
         inAppUpdatePriority: 5
 
     - name: Update requests
@@ -357,3 +362,20 @@ jobs:
         due_on: ${{ needs.prepare.outputs.due_on }}
       env:
         GITHUB_TOKEN: ${{ env.token }}
+
+  cleanup:
+    name: Remove temporary diff
+    needs: [prepare, build, publish, upload_vps]
+    if: >-
+      !cancelled() && needs.prepare.outputs.diff_id != '' && needs.build.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-slim
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+    - name: Delete diff
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DIFF_ID: ${{ needs.prepare.outputs.diff_id }}
+      run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$DIFF_ID"

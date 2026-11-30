@@ -106,7 +106,7 @@ def optimize():
 
 
 def prepared_dir():
-    return Path(env["RUNNER_TEMP"]) / "prepared-source"
+    return Path(env["RUNNER_TEMP"]) / "diff"
 
 
 def changelog():

@@ -1,4 +1,5 @@
 name: Scheduler
+run-name: scheduler @ ${{ github.sha }}
 
 on:
   workflow_dispatch:

@@ -210,7 +210,7 @@ class BuildPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 metadata = (root / 'metadata/en-US/changelogs/12300.txt').read_text()
-                self.assertEqual((root / 'runner/prepared-source/changelog/whatsnew-en-US').read_text(), metadata)
+                self.assertEqual((root / 'runner/diff/changelog/whatsnew-en-US').read_text(), metadata)
                 if release == 'beta':
                     self.assertIn('Full changelog', metadata)
                 else:
@@ -248,7 +248,7 @@ class BuildPipelineTests(unittest.TestCase):
             (source / 'resources/vectors/new.svg').write_text('<svg/>')
             (source / 'contribs/remove.png').unlink()
             result = shell(
-                step('prepare', 'Snapshot prepared sources')['run'], source,
+                step('prepare', 'Create source snapshot')['run'], source,
                 BUILD_MODE='release', version='v1.2.3', GITHUB_SHA=base,
                 GITHUB_ACTOR='test', RUNNER_TEMP=str(directory),
                 GITHUB_OUTPUT=str(directory / 'output'),
@@ -259,7 +259,7 @@ class BuildPipelineTests(unittest.TestCase):
             git('clone', '--depth=1', '--branch=fixture-base', source.as_uri(), str(checkout))
             self.assertEqual(git('rev-parse', '--is-shallow-repository', cwd=checkout), 'true')
             result = shell(
-                step('build', 'Restore prepared sources')['run'], checkout,
+                step('build', 'Restore source snapshot')['run'], checkout,
                 RUNNER_TEMP=str(directory), PREPARED_SHA=prepared,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
