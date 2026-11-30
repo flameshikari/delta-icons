@@ -1,0 +1,2 @@
+- 89 new icons, 14526 in total
+- Fixed icons not applying properly
