@@ -15,7 +15,6 @@ app/*
 resources/*
 !resources/scripts/
 resources/scripts/*
-!resources/scripts/build-foss-apk.sh
 !resources/scripts/ci/
 resources/scripts/ci/*
 !resources/scripts/ci/foss-dev.p12

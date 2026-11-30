@@ -402,67 +402,12 @@ If an existing icon has been rebranded, don't overwrite it with a new one — do
 
 The rest of the things are more or less obvious like moving drawable names between categories, renaming, etc. Just ask for help in Discord if something isn't clear.
 
-# 🏗️ Development
+# 🏗️ Build
 
-Run the commands below from the repository root. Both methods build a FOSS APK signed with a debug key.
+## Docker
 
-## Native Debug Build
+Run `docker compose up --rm --build` from the repository root. The APK is saved to `out/delta-foss-<unixtime>.apk`.
 
-Install JDK 17 and the [Android SDK command-line tools](https://developer.android.com/studio#command-line-tools-only). Set `JAVA_HOME` to your JDK directory. The project uses Android SDK 36 and Build Tools 36.0.0; Gradle is provided by the checked-in wrapper.
+## GitHub Actions
 
-Configure the SDK through `ANDROID_HOME` and leave `sdk.dir` unset in `local.properties` so the same checkout can be used for native and container builds. Adjust the SDK path below to match your installation:
-
-```sh
-export ANDROID_HOME="$HOME/Android/Sdk"
-export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-
-sdkmanager --licenses
-sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-
-bash gradlew --build-cache assembleFossDebug
-```
-
-To install the APK on a connected device with USB debugging enabled:
-
-```sh
-adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
-```
-
-## Container Debug Build
-
-With Docker Compose installed, run the following command from the repository root.
-It builds the FOSS debug variant in an Android SDK 36 container and exports the APK
-to `out/app-foss-debug.apk`.
-
-```sh
-docker compose run --rm --build foss
-```
-
-Compose keeps Gradle downloads in a named volume and calculates a fresh Unix
-timestamp each time the build container runs. To export the APK directly with
-Buildx, use:
-
-```sh
-docker buildx build --platform linux/amd64 --build-arg BUILD_TIMESTAMP="$(date +%s)" --output type=local,dest=out .
-```
-
-For Buildx, `BUILD_TIMESTAMP` refreshes the version code even when the sources
-are identical. Both commands sign the APK with
-the public FOSS test key in `resources/scripts/ci/foss-dev.p12` (alias and password
-`android`). Manual FOSS builds in CI use the same key when a signing keystore
-is unavailable. Its certificate SHA-256 fingerprint is
-`B3:5A:7F:F2:4B:35:1E:27:38:EB:3A:65:45:DE:DE:5B:BF:52:75:3F:AD:81:7D:9D:B4:CB:9C:D5:E6:33:5E:AC`.
-
-## Android version codes
-
-The code concatenates major, minor (two digits), patch, beta (one digit)
-and nightly (two digits). Beta and stable builds use nightly suffix `00`.
-For example, 2.22.0-beta.2 uses `2220200`. Its nightly builds use
-`2220201` through `2220299`. The next beta or promotion uses `2220300`.
-
-CI reads the last published code from the rolling release title, for example
-`Delta Nightly #2220201`. The first nightly on each new base starts at
-`01`. After `99`, bump the base version before publishing another nightly.
-
-Beta numbers run from 1 to 9. Promotion requires a free beta digit for the
-stable build. After beta.9, use a patch, minor or major bump.
+In your fork, enable Actions if prompted. Open **Actions → Builder → Run workflow**, select your branch and the `foss` build type, then run it. Download `delta-foss-…` from **Artifacts** on the completed run and unzip it to get the APK.

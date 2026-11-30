@@ -1,21 +1,24 @@
 FROM ghcr.io/cirruslabs/android-sdk:36 AS builder
 WORKDIR /workspace
-
-COPY gradlew settings.gradle build.gradle gradle.properties ./
-COPY gradle/ gradle/
-COPY app/build.gradle app/proguard-rules.pro app/
-COPY app/src/ app/src/
-COPY resources/scripts/ci/foss-dev.p12 resources/scripts/ci/foss-dev.p12
-
-COPY resources/scripts/build-foss-apk.sh /usr/local/bin/build-foss-apk
 ENV GRADLE_USER_HOME=/gradle-cache
-ENTRYPOINT ["sh", "/usr/local/bin/build-foss-apk"]
+COPY --chmod=755 <<'EOF' /usr/local/bin/build-foss-apk
+#!/bin/sh
+set -eu
+mkdir -p app
+ln -sfn /src/gradlew /src/gradle /src/*.gradle /src/gradle.properties /src/resources .
+ln -sfn /src/app/*.gradle /src/app/*.pro /src/app/src app/
+timestamp=${BUILD_TIMESTAMP:-$(date +%s)}
+bash gradlew --no-daemon --build-cache "-PdockerVersionCode=$timestamp" :app:assembleFossDebug
+cp app/build/outputs/apk/foss/debug/app-foss-debug.apk "$1/delta-foss-$timestamp.apk"
+EOF
+ENTRYPOINT ["/usr/local/bin/build-foss-apk"]
 CMD ["/out"]
 
 FROM builder AS build
 ARG BUILD_TIMESTAMP
-RUN --mount=type=cache,id=delta-gradle,target=/gradle-cache,sharing=locked \
-    sh /usr/local/bin/build-foss-apk /tmp
+RUN --mount=type=bind,target=/src \
+    --mount=type=cache,id=delta-gradle,target=/gradle-cache,sharing=locked \
+    /usr/local/bin/build-foss-apk /tmp
 
 FROM scratch AS apk
-COPY --from=build /tmp/app-foss-debug.apk /
+COPY --from=build /tmp/delta-foss-*.apk /

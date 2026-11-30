@@ -45,8 +45,6 @@ E0:72:D5:B7:6D:41:33:D8:5B:76:26:33:A7:50:87:18:48:F4:1C:ED:3D:6D:72:82:33:91:08
 
 ## Contributing
 
-[Build the FOSS APK with Docker](./CONTRIBUTING.md#container-debug-build).
-
 Please refer to **[contribution guidelines](./CONTRIBUTING.md)**.
 
 ## Community
@@ -65,8 +63,6 @@ Please refer to **[contribution guidelines](./CONTRIBUTING.md)**.
 ✋ The server is **not** intended for requests!
 
 👋 If you need help contributing or just want to chat with other contributors feel free to **[join us](https://discord.gg/F9RFqHN)**!
-
-
 
 
 ### Telegram

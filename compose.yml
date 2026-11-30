@@ -1,33 +1,14 @@
 services:
-  foss:
-    platform: linux/amd64
+  delta-build:
+    container_name: delta-build
     build:
       context: .
       target: builder
+    platform: linux/amd64
     volumes:
+      - .:/src:ro
       - gradle-cache:/gradle-cache
       - ./out:/out
 
-  emulator:
-    image: budtmo/docker-android:emulator_14.0
-    platform: linux/amd64
-    environment:
-      WEB_VNC: "true"
-      EMULATOR_DEVICE: Samsung Galaxy S10
-    devices:
-      - /dev/kvm:/dev/kvm
-    healthcheck:
-      test: ["CMD-SHELL", "adb shell getprop sys.boot_completed | grep -q '^1'"]
-      interval: 10s
-      timeout: 5s
-      start_period: 2m
-      retries: 6
-    ports:
-      - "127.0.0.1:6080:6080"
-    volumes:
-      - emulator-data:/home/androidusr
-      - ./out:/out:ro
-
 volumes:
   gradle-cache:
-  emulator-data:
