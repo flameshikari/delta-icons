@@ -51,7 +51,11 @@ class BuildPipelineTests(unittest.TestCase):
             (scripts / 'process_icons.py').write_text(
                 'from pathlib import Path\nimport sys\nPath("sort-args").write_text(" ".join(sys.argv[1:]))\n'
             )
-            result = shell(step('build', 'Prepare dynamic clock resources')['run'], root)
+            flavor_step = step('build', 'Preparing Flavor')
+            self.assertEqual(flavor_step['if'], "matrix.flavor == 'fossdc'")
+            action = yaml.safe_load((ROOT / flavor_step['uses'] / 'action.yml').read_text())
+            prepare = next(item for item in action['runs']['steps'] if item.get('name') == 'Prepare dynamic clock resources')
+            result = shell(prepare['run'], root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((drawables / 'clock_alt_2.png').read_bytes(), b'static clock')
             self.assertFalse((drawables / 'clock.png').exists())
@@ -67,7 +71,7 @@ class BuildPipelineTests(unittest.TestCase):
                 self.assertEqual(ET.parse(root / folder / 'drawable.xml').find('item').get('drawable'), 'clock_alt_2')
 
     def test_version_step_exports_metadata_between_jobs(self):
-        for mode in ('foss', 'nightly', 'release'):
+        for mode in ('foss', 'fossdc', 'nightly', 'release'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 scripts = root / 'resources/scripts'
@@ -92,7 +96,7 @@ class BuildPipelineTests(unittest.TestCase):
                 self.assertEqual(output.read_text(), environment.read_text())
                 values = dict(line.split('=', 1) for line in output.read_text().splitlines())
                 self.assertTrue(values['version_code'].isdigit())
-                if mode == 'foss':
+                if mode in ('foss', 'fossdc'):
                     self.assertEqual(values['version'], 'abcdef1')
                     self.assertIn('versionName "abcdef1"', gradle.read_text())
                 elif mode == 'release':
@@ -151,20 +155,20 @@ class BuildPipelineTests(unittest.TestCase):
 
     def test_build_selection_and_publication(self):
         cases = (
-            ('foss', 'false', 'true', ['foss'], 'false'),
-            ('foss', 'true', 'false', ['fossdc'], 'false'),
-            ('nightly', 'true', 'true', ['nightly'], 'false'),
-            ('release', 'false', 'false', ['play', 'foss', 'fossdc'], 'false'),
-            ('release', 'true', 'true', ['play', 'foss', 'fossdc'], 'true'),
+            ('fossdc', 'true', ['fossdc'], 'false'),
+            ('foss', 'false', ['foss'], 'false'),
+            ('nightly', 'true', ['nightly'], 'false'),
+            ('release', 'false', ['play', 'foss', 'fossdc'], 'false'),
+            ('release', 'true', ['play', 'foss', 'fossdc'], 'true'),
         )
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'output'
-            for mode, clock, publish, expected, expected_publish in cases:
-                with self.subTest(mode=mode, clock=clock, publish=publish):
+            for mode, publish, expected, expected_publish in cases:
+                with self.subTest(mode=mode, publish=publish):
                     output.write_text('')
                     result = shell(
                         step('prepare', 'Configure build')['run'], directory,
-                        BUILD_MODE=mode, DYNAMIC_CLOCK=clock, PUBLISH=publish,
+                        BUILD_MODE=mode, PUBLISH=publish,
                         RELEASE='patch', GITHUB_REF_TYPE='branch', GITHUB_SHA='base',
                         GITHUB_OUTPUT=str(output),
                     )
@@ -179,7 +183,7 @@ class BuildPipelineTests(unittest.TestCase):
             for publish, expected_code in (('false', 0), ('true', 1)):
                 result = shell(
                     step('prepare', 'Configure build')['run'], directory,
-                    BUILD_MODE='release', DYNAMIC_CLOCK='false', PUBLISH=publish,
+                    BUILD_MODE='release', PUBLISH=publish,
                     RELEASE='beta', GITHUB_REF_TYPE='tag', GITHUB_SHA='base',
                     GITHUB_OUTPUT=str(Path(directory) / 'output'),
                 )

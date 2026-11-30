@@ -41,11 +41,8 @@ def configure():
         publish = env.get("PUBLISH") or "false"
         if publish == "true" and env["GITHUB_REF_TYPE"] != "branch":
             sys.exit("Publishing a release requires a branch")
-    elif mode == "nightly":
-        flavors = [("nightly", "nightly")]
-    elif mode == "foss":
-        flavor = "fossdc" if env["DYNAMIC_CLOCK"] == "true" else "foss"
-        flavors = [(flavor, flavor)]
+    elif mode in ("foss", "fossdc", "nightly"):
+        flavors = [(mode, mode)]
     else:
         sys.exit(f"Unknown build mode: {mode}")
 
@@ -76,7 +73,7 @@ def nightly_code():
 
 def version():
     args = [sys.executable, SCRIPTS / "bump_version.py", "-e"]
-    if env["BUILD_MODE"] == "foss":
+    if env["BUILD_MODE"] in ("foss", "fossdc"):
         args.extend(["-w", "-c", f"{env['GITHUB_SHA'][:7]}|{int(time.time())}"])
     else:
         if env["BUILD_MODE"] == "release":

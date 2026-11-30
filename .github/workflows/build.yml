@@ -1,5 +1,5 @@
 name: Build
-run-name: ${{ github.event_name == 'schedule' && 'nightly' || inputs.mode || 'foss' }} @ ${{ github.sha }}
+run-name: ${{ inputs.mode || 'foss' }} @ ${{ github.sha }}
 
 concurrency:
   group: delta
@@ -8,15 +8,14 @@ permissions:
   contents: read
 
 on:
-  schedule:
-    - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
       mode:
-        description: Build mode
+        description: Flavor
         type: choice
         options:
           - foss
+          - fossdc
           - nightly
           - release
         default: foss
@@ -34,21 +33,13 @@ on:
         description: Publish release to GitHub and Google Play (release mode only)
         type: boolean
         default: false
-      skip_vps:
-        description: Skip upload to VPS
-        type: boolean
-        default: false
-      clock:
-        description: Dynamic Clock (FOSS mode only; releases include both variants)
-        type: boolean
-        default: false
       changelog:
         description: Changelog, base64 encoded (release mode only)
 
 env:
   FORCE_COLOR: 1
   PYTHONUNBUFFERED: 1
-  BUILD_MODE: ${{ github.event_name == 'schedule' && 'nightly' || inputs.mode || 'foss' }}
+  BUILD_MODE: ${{ inputs.mode || 'foss' }}
   organization: Delta-Icons
   website_repo: Delta-Icons/delta-icons.github.io
   package_name: website.leifs.delta
@@ -56,8 +47,7 @@ env:
 jobs:
   prepare:
     name: Prepare sources
-    if: github.event_name != 'schedule' || github.repository == 'Delta-Icons/android'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     outputs:
       mode: ${{ steps.config.outputs.mode }}
       publish: ${{ steps.config.outputs.publish }}
@@ -75,12 +65,11 @@ jobs:
       uses: actions/checkout@v7.0.1
       with:
         ref: ${{ github.sha }}
-        fetch-depth: ${{ env.BUILD_MODE == 'foss' && '1' || '0' }}
+        fetch-depth: ${{ startsWith(env.BUILD_MODE, 'foss') && '1' || '0' }}
 
     - name: Configure build
       id: config
       env:
-        DYNAMIC_CLOCK: ${{ inputs.clock }}
         PUBLISH: ${{ inputs.publish }}
         RELEASE: ${{ inputs.release || 'beta' }}
       run: python3 resources/scripts/ci/build.py configure
@@ -99,7 +88,7 @@ jobs:
       run: python -m unittest discover -s resources/scripts/tests -v
 
     - name: Install image optimizer
-      if: env.BUILD_MODE != 'foss'
+      if: env.BUILD_MODE == 'nightly' || env.BUILD_MODE == 'release'
       uses: awalsh128/cache-apt-pkgs-action@v1.6.3
       with:
         packages: optipng
@@ -116,7 +105,7 @@ jobs:
       run: python3 resources/scripts/ci/build.py icons
 
     - name: Optimize changed images
-      if: env.BUILD_MODE != 'foss'
+      if: env.BUILD_MODE == 'nightly' || env.BUILD_MODE == 'release'
       run: python3 resources/scripts/ci/build.py optimize
 
     - name: Create changelog
@@ -142,7 +131,7 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     needs: prepare
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -186,21 +175,9 @@ jobs:
       with:
         add-job-summary: never
 
-    - name: Setup Python for dynamic clock
+    - name: Preparing Flavor
       if: matrix.flavor == 'fossdc'
-      uses: actions/setup-python@v7.1.0
-      with:
-        python-version: '3.13'
-        cache: pip
-        cache-dependency-path: resources/scripts/requirements.txt
-
-    - name: Install dynamic clock dependencies
-      if: matrix.flavor == 'fossdc'
-      run: pip install -r resources/scripts/requirements.txt
-
-    - name: Prepare dynamic clock resources
-      if: matrix.flavor == 'fossdc'
-      run: python3 resources/scripts/ci/build.py dynamic-clock
+      uses: ./.github/actions/prepare-flavor
 
     - name: Build release outputs
       run: python3 resources/scripts/ci/build.py build
@@ -212,10 +189,10 @@ jobs:
       uses: kevin-david/zipalign-sign-android-release@v2.0.2
       with:
         releaseDirectory: dist
-        alias: ${{ needs.prepare.outputs.mode == 'foss' && env.keystore_key_alias || secrets.KEYSTORE_KEY_ALIAS }}
-        keyPassword: ${{ needs.prepare.outputs.mode == 'foss' && env.keystore_key_password || secrets.KEYSTORE_KEY_PASSWORD }}
-        keyStorePassword: ${{ needs.prepare.outputs.mode == 'foss' && env.keystore_password || secrets.KEYSTORE_PASSWORD }}
-        signingKeyBase64: ${{ needs.prepare.outputs.mode == 'foss' && env.keystore_base64 || secrets.KEYSTORE_BASE64 }}
+        alias: ${{ startsWith(needs.prepare.outputs.mode, 'foss') && env.keystore_key_alias || secrets.KEYSTORE_KEY_ALIAS }}
+        keyPassword: ${{ startsWith(needs.prepare.outputs.mode, 'foss') && env.keystore_key_password || secrets.KEYSTORE_KEY_PASSWORD }}
+        keyStorePassword: ${{ startsWith(needs.prepare.outputs.mode, 'foss') && env.keystore_password || secrets.KEYSTORE_PASSWORD }}
+        signingKeyBase64: ${{ startsWith(needs.prepare.outputs.mode, 'foss') && env.keystore_base64 || secrets.KEYSTORE_BASE64 }}
 
     - name: Name signed outputs
       run: python3 resources/scripts/ci/build.py rename
@@ -229,11 +206,36 @@ jobs:
         retention-days: ${{ needs.prepare.outputs.mode == 'release' && 30 || 10 }}
         compression-level: 0
 
+  upload_vps:
+    name: Upload APK to VPS
+    needs: [prepare, build]
+    if: needs.prepare.outputs.mode == 'nightly' || needs.prepare.outputs.publish == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-slim
+    env:
+      ARTIFACT: ${{ needs.prepare.outputs.mode == 'nightly' && format('delta-nightly-{0}', needs.prepare.outputs.version_code) || format('delta-foss-{0}', needs.prepare.outputs.version) }}
+    steps:
+    - name: Download signed APK
+      uses: actions/download-artifact@v8.0.2
+      with:
+        name: ${{ env.ARTIFACT }}
+
+    - name: Upload APK
+      uses: appleboy/scp-action@v1.0.0
+      with:
+        host: ${{ secrets.VPS_HOST }}
+        port: ${{ secrets.VPS_PORT }}
+        username: ${{ secrets.VPS_USERNAME }}
+        key: ${{ secrets.VPS_SSH_KEY }}
+        passphrase: ${{ secrets.VPS_PASSPHRASE }}
+        source: ${{ env.ARTIFACT }}.apk
+        target: ${{ secrets.VPS_TARGET }}
+
   publish:
     name: Publish
     needs: [prepare, build]
     if: needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.mode == 'nightly'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       actions: write
@@ -276,30 +278,6 @@ jobs:
         VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
         SOURCE_SHA: ${{ github.sha }}
       run: python3 resources/scripts/ci/build.py publish-nightly
-
-    - name: Upload nightly APK to VPS
-      if: needs.prepare.outputs.mode == 'nightly' && inputs.skip_vps != true
-      uses: appleboy/scp-action@v1.0.0
-      with:
-        host: ${{ secrets.VPS_HOST }}
-        port: ${{ secrets.VPS_PORT }}
-        username: ${{ secrets.VPS_USERNAME }}
-        key: ${{ secrets.VPS_SSH_KEY }}
-        passphrase: ${{ secrets.VPS_PASSPHRASE }}
-        source: delta-nightly-*.apk
-        target: ${{ secrets.VPS_TARGET }}
-
-    - name: Upload release FOSS APK to VPS
-      if: needs.prepare.outputs.publish == 'true' && inputs.skip_vps != true
-      uses: appleboy/scp-action@v1.0.0
-      with:
-        host: ${{ secrets.VPS_HOST }}
-        port: ${{ secrets.VPS_PORT }}
-        username: ${{ secrets.VPS_USERNAME }}
-        key: ${{ secrets.VPS_SSH_KEY }}
-        passphrase: ${{ secrets.VPS_PASSPHRASE }}
-        source: delta-foss-${{ env.VERSION }}.apk
-        target: ${{ secrets.VPS_TARGET }}
 
     - name: Push release commit
       if: needs.prepare.outputs.publish == 'true'
