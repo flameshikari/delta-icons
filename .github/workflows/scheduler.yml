@@ -11,7 +11,6 @@ permissions:
 jobs:
   nightly:
     name: Trigger Nightly Build
-    if: github.repository == 'Delta-Icons/android'
     runs-on: ubuntu-slim
     steps:
     - name: Dispatch Build

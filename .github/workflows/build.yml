@@ -1,4 +1,4 @@
-name: Build
+name: Builder
 run-name: ${{ inputs.mode || 'foss' }} @ ${{ github.sha }}
 
 concurrency:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Flavor
+        description: Build Type
         type: choice
         options:
           - foss
@@ -20,7 +20,7 @@ on:
           - release
         default: foss
       release:
-        description: Version bump (release mode only)
+        description: '[release] Version Bump'
         type: choice
         options:
           - beta
@@ -29,12 +29,13 @@ on:
           - minor
           - major
         default: beta
+      changelog:
+        description: '[release] Changelog in b64'
       publish:
-        description: Publish release to GitHub and Google Play (release mode only)
+        description: '[release] Publish'
         type: boolean
         default: false
-      changelog:
-        description: Changelog, base64 encoded (release mode only)
+
 
 env:
   FORCE_COLOR: 1

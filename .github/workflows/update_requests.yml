@@ -1,4 +1,4 @@
-name: Update Requests
+name: Requests Updater
 run-name: requests @ ${{ github.sha }}
 
 concurrency:

@@ -1,4 +1,4 @@
-name: Check for Conflicts
+name: Conflicts Checker
 run-name: conflicts @ ${{ github.sha }}
 
 concurrency:
